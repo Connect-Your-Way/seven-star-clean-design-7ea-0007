@@ -6,6 +6,8 @@
  *     third-party script. If it cannot load, the form shows the phone number.
  *   - Escape closes the desktop dropdowns; the mobile menu closes after a tap.
  *   - Before-and-after photos open larger in a light <dialog>.
+ *   - The home slider (src/components/ServiceSlider.astro): tabs, arrows,
+ *     pause / play and the timer.
  * Without JavaScript the menus and FAQs still work (CSS and <details>).
  */
 (function () {
@@ -180,6 +182,143 @@
         if (s) s.focus();
       }
     });
+  }
+
+  /* ---- Home slider: one slide per service (ServiceSlider.astro) ------- */
+  // The slides already share one grid cell and the controls are already in
+  // place before this runs (CSS), so it only moves classes: no layout shift.
+  // The interval is the page's data-interval, the same constant as the CSS
+  // fill (--slide-interval). Runs only while on screen; pauses on hover and
+  // focus; never advances on its own under prefers-reduced-motion.
+  var sliders = doc.querySelectorAll('[data-slider]');
+  for (var si = 0; si < sliders.length; si++) setupSlider(sliders[si]);
+
+  function setupSlider(root) {
+    var slides = Array.prototype.slice.call(root.querySelectorAll('[data-slide]'));
+    var tabs = Array.prototype.slice.call(root.querySelectorAll('[data-tab]'));
+    var toggle = root.querySelector('[data-toggle]');
+    var area = root.querySelector('.sl-slides');
+    var tabRow = root.querySelector('.sl-tabs');
+    if (slides.length < 2 || !toggle || !area) return;
+    var interval = parseInt(root.getAttribute('data-interval'), 10) || 4000;
+    var motion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    var index = 0;
+    var playing = !(motion && motion.matches);
+    var hold = false;
+    var inView = !('IntersectionObserver' in window);
+    var timer = 0;
+
+    // The next slide's photo starts loading before it slides in.
+    function warm(i) {
+      var img = slides[(i + slides.length) % slides.length].querySelector('img[loading="lazy"]');
+      if (img) img.loading = 'eager';
+    }
+    function show(i, dir) {
+      var next = (i + slides.length) % slides.length;
+      if (next === index) return;
+      var incoming = slides[next];
+      var outgoing = slides[index];
+      // Put the incoming slide on the side it enters from, without animating that move.
+      incoming.classList.add('sl-jump');
+      incoming.classList.toggle('is-before', dir < 0);
+      void incoming.offsetWidth;
+      incoming.classList.remove('sl-jump');
+      outgoing.classList.toggle('is-before', dir > 0);
+      outgoing.classList.remove('is-active');
+      incoming.classList.add('is-active');
+      outgoing.setAttribute('inert', '');
+      incoming.removeAttribute('inert');
+      index = next;
+      for (var t = 0; t < tabs.length; t++) tabs[t].setAttribute('aria-pressed', t === index ? 'true' : 'false');
+      // Keep the active tab in view on a phone without scrolling the page.
+      if (tabRow && tabRow.scrollWidth > tabRow.clientWidth) tabRow.scrollLeft = tabs[index].offsetLeft - 12;
+      warm(index + 1);
+    }
+    function schedule() {
+      window.clearTimeout(timer);
+      var run = playing && !hold && inView;
+      root.classList.toggle('is-running', run);
+      area.setAttribute('aria-live', playing ? 'off' : 'polite');
+      if (run) {
+        timer = window.setTimeout(function () {
+          show(index + 1, 1);
+          restart();
+        }, interval);
+      }
+    }
+    // Restart the tab's fill together with the timer.
+    function restart() {
+      root.classList.remove('is-running');
+      void root.offsetWidth;
+      schedule();
+    }
+    function setHold(v) {
+      if (hold === v) return;
+      hold = v;
+      restart();
+    }
+    function label() {
+      toggle.setAttribute('aria-label', (playing ? toggle.getAttribute('data-pause') : toggle.getAttribute('data-play')) || '');
+      root.classList.toggle('is-paused', !playing);
+    }
+
+    tabs.forEach(function (tab, n) {
+      tab.addEventListener('click', function () {
+        show(n, n > index ? 1 : -1);
+        restart();
+      });
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('[data-step]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var step = Number(btn.getAttribute('data-step')) < 0 ? -1 : 1;
+        show(index + step, step);
+        restart();
+      });
+    });
+    toggle.addEventListener('click', function () {
+      playing = !playing;
+      label();
+      restart();
+    });
+    area.addEventListener('mouseenter', function () { setHold(true); });
+    area.addEventListener('mouseleave', function () { setHold(false); });
+    root.addEventListener('focusin', function () { setHold(true); });
+    root.addEventListener('focusout', function (e) {
+      if (!root.contains(e.relatedTarget)) setHold(false);
+    });
+    // A short sideways swipe changes the slide; vertical scrolling is left alone.
+    var x0 = null;
+    var y0 = 0;
+    area.addEventListener('touchstart', function (e) {
+      x0 = e.touches.length === 1 ? e.touches[0].clientX : null;
+      y0 = e.touches.length === 1 ? e.touches[0].clientY : 0;
+    }, { passive: true });
+    area.addEventListener('touchend', function (e) {
+      if (x0 === null || !e.changedTouches.length) return;
+      var dx = e.changedTouches[0].clientX - x0;
+      var dy = e.changedTouches[0].clientY - y0;
+      x0 = null;
+      if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      var step = dx < 0 ? 1 : -1;
+      show(index + step, step);
+      restart();
+    }, { passive: true });
+    if (!inView) {
+      new IntersectionObserver(function (entries) {
+        var e = entries[entries.length - 1];
+        if (e.isIntersecting) warm(index + 1);
+        var v = e.intersectionRatio >= 0.35;
+        if (v !== inView) {
+          inView = v;
+          restart();
+        }
+      }, { threshold: [0, 0.35] }).observe(root);
+    }
+
+    for (var s = 1; s < slides.length; s++) slides[s].setAttribute('inert', '');
+    root.classList.add('is-js');
+    label();
+    schedule();
   }
 
   /* ---- Before-and-after photos: a light dialog for the large view ------ */
