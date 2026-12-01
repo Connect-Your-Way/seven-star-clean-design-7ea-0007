@@ -188,7 +188,7 @@
   // The slides already share one grid cell and the controls are already in
   // place before this runs (CSS), so it only moves classes: no layout shift.
   // The interval is the page's data-interval, the same constant as the CSS
-  // fill (--slide-interval). Runs only while on screen; pauses on hover and
+  // fill (--slide-interval). Starts as soon as the page has loaded; pauses on hover and
   // focus; never advances on its own under prefers-reduced-motion.
   var sliders = doc.querySelectorAll('[data-slider]');
   for (var si = 0; si < sliders.length; si++) setupSlider(sliders[si]);
@@ -205,7 +205,6 @@
     var index = 0;
     var playing = !(motion && motion.matches);
     var hold = false;
-    var inView = !('IntersectionObserver' in window);
     var timer = 0;
 
     // The next slide's photo starts loading before it slides in.
@@ -236,7 +235,7 @@
     }
     function schedule() {
       window.clearTimeout(timer);
-      var run = playing && !hold && inView;
+      var run = playing && !hold;
       root.classList.toggle('is-running', run);
       area.setAttribute('aria-live', playing ? 'off' : 'polite');
       if (run) {
@@ -303,21 +302,10 @@
       show(index + step, step);
       restart();
     }, { passive: true });
-    if (!inView) {
-      new IntersectionObserver(function (entries) {
-        var e = entries[entries.length - 1];
-        if (e.isIntersecting) warm(index + 1);
-        var v = e.intersectionRatio >= 0.35;
-        if (v !== inView) {
-          inView = v;
-          restart();
-        }
-      }, { threshold: [0, 0.35] }).observe(root);
-    }
-
     for (var s = 1; s < slides.length; s++) slides[s].setAttribute('inert', '');
     root.classList.add('is-js');
     label();
+    warm(1);
     schedule();
   }
 
