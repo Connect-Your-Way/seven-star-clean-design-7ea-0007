@@ -7,7 +7,7 @@
  *   - Escape closes the desktop dropdowns; the mobile menu closes after a tap.
  *   - Before-and-after photos open larger in a light <dialog>.
  *   - The home slider (src/components/ServiceSlider.astro): tabs, arrows,
- *     pause / play and the timer.
+ *     swipe, pause / play and the timer (held only by keyboard focus inside).
  * Without JavaScript the menus and FAQs still work (CSS and <details>).
  */
 (function () {
@@ -188,8 +188,14 @@
   // The slides already share one grid cell and the controls are already in
   // place before this runs (CSS), so it only moves classes: no layout shift.
   // The interval is the page's data-interval, the same constant as the CSS
-  // fill (--slide-interval). Starts as soon as the page has loaded; pauses on hover and
-  // focus; never advances on its own under prefers-reduced-motion.
+  // fill (--slide-interval). Starts as soon as the page has loaded and keeps
+  // going wherever the pointer is (a pointer resting on the photo, or the tap a
+  // phone turns into a mouse "enter", must not stop it). It holds only while
+  // KEYBOARD focus is inside (:focus-visible): a mouse click or tap on a tab or
+  // arrow focuses that button in most browsers, and that must not leave it held.
+  // A hidden browser tab stops the timer; coming back starts a fresh interval.
+  // Never advances on its own under prefers-reduced-motion (the play button
+  // still starts it).
   var sliders = doc.querySelectorAll('[data-slider]');
   for (var si = 0; si < sliders.length; si++) setupSlider(sliders[si]);
 
@@ -235,7 +241,7 @@
     }
     function schedule() {
       window.clearTimeout(timer);
-      var run = playing && !hold;
+      var run = playing && !hold && !doc.hidden;
       root.classList.toggle('is-running', run);
       area.setAttribute('aria-live', playing ? 'off' : 'polite');
       if (run) {
@@ -279,12 +285,23 @@
       label();
       restart();
     });
-    area.addEventListener('mouseenter', function () { setHold(true); });
-    area.addEventListener('mouseleave', function () { setHold(false); });
-    root.addEventListener('focusin', function () { setHold(true); });
+    // Keyboard focus only: a clicked or tapped control does not match :focus-visible.
+    function keyboardFocus(el) {
+      try {
+        return el.matches(':focus-visible');
+      } catch (e) {
+        return true; // a browser without :focus-visible: hold, as before
+      }
+    }
+    root.addEventListener('focusin', function (e) { setHold(keyboardFocus(e.target)); });
     root.addEventListener('focusout', function (e) {
       if (!root.contains(e.relatedTarget)) setHold(false);
     });
+    // A click or tap on the control that already has keyboard focus fires no focusin.
+    root.addEventListener('pointerdown', function () { setHold(false); });
+    doc.addEventListener('visibilitychange', restart);
+    // Back to the page from the back / forward cache: a fresh interval.
+    window.addEventListener('pageshow', function (e) { if (e.persisted) restart(); });
     // A short sideways swipe changes the slide; vertical scrolling is left alone.
     var x0 = null;
     var y0 = 0;
