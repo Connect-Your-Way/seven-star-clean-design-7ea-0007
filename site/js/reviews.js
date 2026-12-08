@@ -4,8 +4,10 @@
  * Asks /api/reviews (the Worker's stored copy of the Google Business Profile
  * reviews, refreshed twice a day) and, if it has data:
  *   - updates every [data-review-rating] / [data-review-count] figure;
- *   - replaces the review cards in [data-reviews-grid] one for one (same
- *     number, same fixed height, so nothing moves);
+ *   - replaces the review cards in [data-reviews-grid] with `slots` live ones
+ *     (same fixed height, so a one-for-one swap moves nothing; the single
+ *     "read them on Google" card shown while src/data/reviews.ts is empty
+ *     gives way to the full grid) and shows the source line under them;
  *   - on /reviews/ (mode "all"), reveals "Show more reviews".
  * On any problem - no Worker (the static preview), REVIEWS_SOURCE "none",
  * nothing stored, a network error, an odd payload - it does nothing and the
@@ -182,6 +184,7 @@
     var source = doc.querySelector('[data-reviews-source]');
     var updated = formatDate(data.fetchedAt);
     if (source) {
+      source.hidden = false;
       source.textContent =
         (mode === 'all'
           ? 'All reviews from our Google Business Profile, newest first.'
